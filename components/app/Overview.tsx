@@ -5,7 +5,7 @@ import { burn, daysUntil, departmentBreakdown, duplicateGroups, renewalsWithin, 
 import { cancelSub, reclaimSeats } from "@/lib/store";
 import { cn, fmtDate, usd } from "@/lib/format";
 import type { Org } from "@/lib/types";
-import { canEdit, PageHead, toast } from "./shared";
+import { canEditSub, PageHead, toast } from "./shared";
 
 const REASON = { "idle-seats": ["Idle seats", "bg-amber-100 text-amber-800"], redundant: ["Duplicate tool", "bg-rose-100 text-rose-700"], "zero-usage": ["No active users", "bg-rose-100 text-rose-700"] } as const;
 
@@ -16,7 +16,6 @@ export function Overview({ org, go }: { org: Org; go: (tab: string) => void }) {
   const renewals = renewalsWithin(subs, 30);
   const depts = departmentBreakdown(subs);
   const maxDept = Math.max(1, ...depts.map((d) => d.annual));
-  const editable = canEdit(org);
 
   return (
     <div>
@@ -59,7 +58,7 @@ export function Overview({ org, go }: { org: Org; go: (tab: string) => void }) {
                     </p>
                   </div>
                   <span className="num w-24 text-right font-semibold text-danger">{usd(annual)}<span className="text-xs font-normal text-slate-400">/yr</span></span>
-                  {editable && (
+                  {canEditSub(org, sub) && (
                     reason === "idle-seats" ? (
                       <Button size="sm" variant="ghost" onClick={() => (reclaimSeats(sub.id, sub.seatsPaid - sub.seatsActive), toast(`Reclaimed ${sub.seatsPaid - sub.seatsActive} ${sub.vendor} seats · ${usd(annual)}/yr saved`))}>
                         <UserX className="size-3.5" /> Reclaim
@@ -135,7 +134,7 @@ const TONES = {
 
 function Kpi({ icon: Icon, label, value, sub, tone = "default" }: { icon: typeof Flame; label: string; value: React.ReactNode; sub: string; tone?: keyof typeof TONES }) {
   return (
-    <div className={cn("rounded-3xl border bg-white p-5", tone === "save" ? "border-emerald-200 bg-[radial-gradient(120%_90%_at_0%_0%,#ecfdf5,white_60%)]" : "border-line")}>
+    <div className={cn("rounded-3xl border bg-white p-5", tone === "save" ? "border-emerald-200 bg-[radial-gradient(120%_90%_at_0%_0%,var(--color-emerald-50),var(--color-white)_60%)]" : "border-line")}>
       <div className="flex items-center gap-2 text-sm text-slate-500">
         <span className={cn("grid size-7 place-items-center rounded-lg", TONES[tone])}><Icon className="size-3.5" /></span>
         {label}

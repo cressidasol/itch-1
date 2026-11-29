@@ -77,7 +77,7 @@ export default function Login() {
         </div>
       </div>
 
-      <div className="relative hidden overflow-hidden bg-ink p-12 text-white lg:flex lg:flex-col lg:justify-end">
+      <div className="light-island relative hidden overflow-hidden bg-ink p-12 text-white lg:flex lg:flex-col lg:justify-end">
         <div className="absolute inset-0 opacity-[.07] [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:22px_22px]" />
         <div className="absolute -right-20 top-10 size-96 rounded-full bg-emerald-500/25 blur-[120px]" />
         <div className="relative">

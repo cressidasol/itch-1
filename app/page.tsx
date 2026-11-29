@@ -1,3 +1,4 @@
+import { Tour } from "@/components/landing/Tour";
 import { Bento, Faq, FinalCta, Footer, Hero, HowItWorks, Marquee, Nav, Playbook, Pricing } from "@/components/landing/Sections";
 
 export default function Home() {
@@ -8,6 +9,7 @@ export default function Home() {
         <Hero />
         <Marquee />
         <HowItWorks />
+        <Tour />
         <Bento />
         <Playbook />
         <Pricing />

@@ -2,6 +2,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export interface CheckinPayload {
   subId: string;
+  /** Present in database mode: lets the answer be written server-side. */
+  orgId?: string;
   orgName: string;
   vendor: string;
   ownerName: string;

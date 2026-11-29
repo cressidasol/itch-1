@@ -33,6 +33,13 @@
   @keyframes draw {
     to { stroke-dashoffset: 0; }
   }
+  @keyframes sweep {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes ping-ring {
+    0% { transform: scale(.4); opacity: .9; }
+    100% { transform: scale(1.6); opacity: 0; }
+  }
   @keyframes pop {
     from { opacity: 0; transform: translateY(8px) scale(.98); }
   }
@@ -41,6 +48,9 @@
     100% { transform: translateY(400%); }
   }
 }
+
+:root { --lap-hi: #eef1f4; --lap-lo: #d5dbe2; --lap-edge: #bfc7d1; --lap-lip: #9aa3af; --lap-shine: #ffffff; --glare: .5; }
+.dark { --lap-hi: #3b4554; --lap-lo: #222a36; --lap-edge: #1a212b; --lap-lip: #11161e; --lap-shine: #56627499; --glare: .14; }
 
 html { scroll-behavior: smooth; }
 body {
@@ -73,3 +83,60 @@ body {
   .no-print { display: none !important; }
   body { background: white; }
 }
+
+/* ---------- Dark theme (default). Remaps the palette vars every utility reads, so components need no dark: variants. ---------- */
+.dark {
+  color-scheme: dark;
+  --color-paper: #060a12;
+  --color-white: #0c131f;
+  --color-ink: #edf2f8;
+  --color-line: #1a2434;
+  --color-slate-50: #0f1826;
+  --color-slate-100: #141f30;
+  --color-slate-200: #1c2a40;
+  --color-slate-300: #2b3a52;
+  --color-slate-400: #56647a;
+  --color-slate-500: #8593a8;
+  --color-slate-600: #a6b2c3;
+  --color-slate-700: #c4cdd9;
+  --color-slate-800: #d9e0ea;
+  --color-slate-900: #eef2f7;
+  --color-save: #10b981;
+  --color-save-soft: #08291f;
+  --color-risk: #f59e0b;
+  --color-risk-soft: #2a1e07;
+  --color-danger: #fb7185;
+  --color-danger-soft: #2c0f18;
+  --color-emerald-50: #07241b;
+  --color-emerald-100: #0a3226;
+  --color-emerald-200: #125a40;
+  --color-emerald-300: #1c7a57;
+  --color-emerald-700: #34d399;
+  --color-emerald-800: #6ee7b7;
+  --color-emerald-900: #a7f3d0;
+  --color-amber-50: #231805;
+  --color-amber-100: #33230a;
+  --color-amber-200: #5a400f;
+  --color-amber-700: #fbbf24;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
+  --color-rose-50: #250a12;
+  --color-rose-100: #36101d;
+  --color-rose-200: #5c1a2e;
+  --color-rose-300: #7f2440;
+  --color-rose-700: #fb7185;
+}
+/* Sections designed as dark-on-light islands keep their original palette in dark mode. */
+.dark .light-island {
+  color-scheme: light;
+  --color-paper: #fbfcfd; --color-white: #fff; --color-ink: #0b1220; --color-line: #e5e9f0;
+  --color-slate-50: #f8fafc; --color-slate-100: #f1f5f9; --color-slate-200: #e2e8f0; --color-slate-300: #cbd5e1; --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b; --color-slate-600: #475569; --color-slate-700: #334155; --color-slate-800: #1e293b; --color-slate-900: #0f172a;
+  --color-save: #059669; --color-emerald-300: #6ee7b7; --color-rose-300: #fda4af;
+}
+.dark .bg-grid {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+}
+.dark ::selection { background: #10b98155; }

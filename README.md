@@ -30,23 +30,37 @@ the full dashboard (Northwind Labs, $42,800/yr waste).
 | `lib/parser.ts` | CSV parsing, merchant normalization, vendor detection, cadence, duplicates, receipts. |
 | `lib/analysis.ts` | Burn, waste, 60/30/7 + trial-3d alert schedule, offboarding, playbook rules. |
 | `supabase/schema.sql` | Multi-tenant schema with `org_id` RLS and Admin / Department Owner / Viewer roles. |
+| `lib/db.ts`, `lib/db-map.ts` | Browser data layer: loads/saves the org in Supabase when signed in. |
+| `lib/usage.ts` | Pro analysis: usage export → active seats, inactive people, shadow IT. |
+| `app/api/cron/alerts` | Daily 60/30/7 + trial-3d dispatcher (Slack + email), idempotent via `alert_log`. |
+| `app/api/stripe/webhook` | Signature-verified Stripe events → org plan. |
+| `app/api/inbound/receipt` | Forwarded billing emails → tool added/updated. |
 
 ## Configuration
 
-Copy `.env.example` to `.env.local`. Everything is optional except `CHECKIN_SECRET` in production.
-Without keys the app runs in demo mode: auth buttons explain they're not configured,
-"Start trial" activates the plan locally, email alerts report that Resend isn't set.
+Copy `.env.example` to `.env.local`. With no keys the app runs fully in demo mode (data in the
+browser, trials activate locally). Production setup:
 
-## Not wired yet (honest list)
+1. **Supabase**: run `supabase/schema.sql`, enable Google + email (magic link) auth, set the URL,
+   anon key and service-role key. Signed-in users get their org created via `create_org()` and every
+   change syncs to Postgres; RLS isolates orgs and enforces Admin / Department Owner / Viewer.
+2. **Stripe**: two recurring prices, `STRIPE_SECRET_KEY`, and a webhook to `/api/stripe/webhook`
+   (`checkout.session.completed`, `customer.subscription.*`) with `STRIPE_WEBHOOK_SECRET`.
+3. **Alerts**: `CRON_SECRET` (Vercel Cron runs `/api/cron/alerts` daily, see `vercel.json`) and
+   `RESEND_API_KEY` for email. Each checkpoint is sent once per channel (`alert_log`).
+4. **Receipts**: point an inbound-mail provider (Postmark/SendGrid/Mailgun) at
+   `/api/inbound/receipt?key=INBOUND_SECRET`. Each org's address is shown in Settings.
+5. `CHECKIN_SECRET` signs Keep/Cut links; answers are written server-side so the whole team sees them.
 
-- **Workspace data lives in the browser's localStorage.** Auth, schema and RLS are ready, but
-  the dashboard doesn't read/write Supabase tables yet. Until it does, data is per-device and
-  Keep/Cut answers only update the admin's view when opened in the same browser.
-- **Scheduled alert dispatch** needs a daily cron (e.g. Vercel Cron) reading `subscriptions`
-  and writing `alert_log`; today alerts are sent from the Alerts tab ("Send due alerts").
-- **Stripe webhook** (`checkout.session.completed`, `customer.subscription.*`) to persist plan
-  state; the success redirect currently sets the plan client-side.
-- **Inbound receipt email** (`receipts+org@in.subradar.app`) needs an inbound-mail provider;
-  pasting a receipt works today.
-- **Usage connectors** (Google Workspace, Slack, Okta) are toggles; the playbook uses inventory
-  seat counts until OAuth connectors are built.
+## Tests
+
+`npm test` runs the parser, waste math, alert schedule, usage-export analysis, magic-link and Stripe
+signature checks, and `supabase/rls.test.ts`, which loads the real schema into Postgres (PGlite)
+and proves tenant isolation and role rules.
+
+## Known limits
+
+- Usage connectors are an upload of the admin's export (Google Admin, Okta, Slack). Live OAuth
+  sync with those providers is not built.
+- The Board PDF uses the browser's print-to-PDF.
+- Legal pages are templates; have counsel review them.

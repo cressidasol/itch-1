@@ -11,9 +11,12 @@ create table orgs (
   plan plan_tier not null default 'free',
   trial_ends_at date,
   stripe_customer_id text unique,
+  stripe_subscription_id text,
   alert_email text,
   slack_webhook text,
   data_access jsonb not null default '{}'::jsonb, -- Growth playbook: which usage sources were granted
+  usage jsonb,                                    -- last usage-export summary incl. shadow-IT apps
+  inbound_token text not null unique default replace(gen_random_uuid()::text, '-', ''), -- receipts+<token>@ forwarding address
   created_at timestamptz not null default now()
 );
 
@@ -30,6 +33,7 @@ create table subscriptions (
   org_id uuid not null references orgs(id) on delete cascade,
   vendor text not null,
   category text not null,
+  domain text,
   owner_name text,
   owner_email text,
   department text not null default 'Unassigned',
@@ -41,6 +45,8 @@ create table subscriptions (
   trial_ends_at date,
   status sub_status not null default 'Active',
   members text[] not null default '{}',
+  inactive_members jsonb not null default '[]'::jsonb,
+  checkin jsonb,
   created_at timestamptz not null default now()
 );
 create index on subscriptions (org_id, next_renewal);
@@ -86,6 +92,16 @@ create function has_role(o uuid, roles member_role[]) returns boolean language s
 $$ select exists (select 1 from memberships where org_id = o and user_id = auth.uid() and role = any(roles)) $$;
 create function my_department(o uuid) returns text language sql stable security definer set search_path = public as
 $$ select department from memberships where org_id = o and user_id = auth.uid() $$;
+
+-- Signup path: creates the org and makes the caller its Admin in one step (orgs has no direct insert policy).
+create function create_org(p_name text, p_headcount int) returns uuid language plpgsql security definer set search_path = public as $$
+declare o uuid;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  insert into orgs (name, headcount) values (p_name, p_headcount) returning id into o;
+  insert into memberships (org_id, user_id, role) values (o, auth.uid(), 'Admin');
+  return o;
+end $$;
 
 alter table orgs enable row level security;
 alter table memberships enable row level security;

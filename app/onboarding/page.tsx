@@ -216,8 +216,8 @@ export default function Onboarding() {
                 include={include}
                 setInclude={setInclude}
                 onBack={() => setStep(1)}
-                onSave={() => {
-                  createOrgFromAudit(company.trim(), Number(headcount), detected.filter((d) => include.has(d.vendor)));
+                onSave={async () => {
+                  await createOrgFromAudit(company.trim(), Number(headcount), detected.filter((d) => include.has(d.vendor)));
                   router.push("/dashboard");
                 }}
               />
@@ -229,7 +229,8 @@ export default function Onboarding() {
   );
 }
 
-function Report({ company, detected, skipped, include, setInclude, onBack, onSave }: { company: string; detected: Detected[]; skipped: number; include: Set<string>; setInclude: (s: Set<string>) => void; onBack: () => void; onSave: () => void }) {
+function Report({ company, detected, skipped, include, setInclude, onBack, onSave }: { company: string; detected: Detected[]; skipped: number; include: Set<string>; setInclude: (s: Set<string>) => void; onBack: () => void; onSave: () => Promise<void> }) {
+  const [saving, setSaving] = useState(false);
   const chosen = detected.filter((d) => include.has(d.vendor));
   const burn = chosen.reduce((t, d) => t + d.monthlyCost * 12, 0);
   const dups = findDuplicates(chosen);
@@ -254,7 +255,7 @@ function Report({ company, detected, skipped, include, setInclude, onBack, onSav
       </h1>
 
       {/* Summary banner */}
-      <div className="relative mt-6 overflow-hidden rounded-3xl bg-ink p-6 text-white sm:p-8">
+      <div className="light-island relative mt-6 overflow-hidden rounded-3xl bg-ink p-6 text-white sm:p-8">
         <div className="absolute -right-20 -top-20 size-72 rounded-full bg-emerald-500/20 blur-3xl" />
         <div className="relative grid gap-6 sm:grid-cols-3 sm:divide-x sm:divide-white/10">
           <div>
@@ -335,7 +336,7 @@ function Report({ company, detected, skipped, include, setInclude, onBack, onSav
           <div className="rounded-2xl border border-line bg-white p-5">
             <p className="font-display text-lg font-semibold">Save this as your inventory</p>
             <p className="mt-1 text-sm text-slate-600">Free forever. Turn on renewal alerts, Keep/Cut check-ins and offboarding later for $49/mo.</p>
-            <Button variant="save" className="mt-4 w-full" onClick={onSave} disabled={!chosen.length}>
+            <Button variant="save" className="mt-4 w-full" loading={saving} onClick={async () => (setSaving(true), await onSave())} disabled={!chosen.length}>
               Save {chosen.length} tools <ArrowRight className="size-4" />
             </Button>
             <Link href="/" className="mt-3 block text-center text-xs text-slate-500 hover:text-ink">Not now</Link>

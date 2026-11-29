@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { detectSubscriptions, extractTransactions, findDuplicates, normalizeMerchant, parseAmount, parseCSV, parseDate, parseReceipt } from "./parser.ts";
-import { alertSchedule, offboardingList, shiftDays, todayIso, totalWaste } from "./analysis.ts";
+import { alertMessage, alertSchedule, offboardingList, shiftDays, todayIso, totalWaste } from "./analysis.ts";
 import { sampleCsv, sampleOrg } from "./sample.ts";
 
 test("csv: quotes, escaped quotes, CRLF", () => {
@@ -75,4 +75,53 @@ test("check-in tokens: round trip, tamper, expiry", async () => {
   assert.deepEqual(verifyCheckin(t), p);
   assert.equal(verifyCheckin(t.replace(/^./, (c) => (c === "a" ? "b" : "a"))), null);
   assert.equal(verifyCheckin(signCheckin({ ...p, exp: Date.now() - 1 })), null);
+});
+
+test("usage export: active seats, inactive people, shadow IT", async () => {
+  const { parseUsage, applyUsage } = await import("./usage.ts");
+  const t = todayIso();
+  const csv = ["Email,Application,Last active", `a@x.io,Zoom,${shiftDays(t, -2)}`, `b@x.io,ZOOM.US,${shiftDays(t, -45)}`, `c@x.io,Zoom,${shiftDays(t, -3)}`, `a@x.io,Airtable,${shiftDays(t, -1)}`, "bad,Zoom,never"].join("\n");
+  const { rows, error } = parseUsage(csv);
+  assert.equal(error, undefined);
+  assert.equal(rows.length, 4);
+  const base = sampleOrg().subs.find((s) => s.vendor === "Zoom")!;
+  const r = applyUsage([{ ...base, seatsPaid: 20, seatsActive: 20, members: [] }], rows, t);
+  const z = r.subs[0];
+  assert.equal(z.seatsActive, 2);
+  assert.deepEqual(z.inactiveMembers?.map((m) => m.email), ["b@x.io"]);
+  assert.deepEqual(r.unmatched, [{ app: "Airtable", users: 1 }]);
+  assert.equal(parseUsage("a,b\n1,2").error, "Couldn't find user email, app and last-active columns.");
+});
+
+test("stripe webhook signature", async () => {
+  const { verifyStripeSignature } = await import("./stripe-signature.ts");
+  const { createHmac } = await import("node:crypto");
+  const body = '{"type":"checkout.session.completed"}';
+  const t = Math.floor(Date.now() / 1000);
+  const sig = createHmac("sha256", "whsec_test").update(`${t}.${body}`).digest("hex");
+  assert.equal(verifyStripeSignature(body, `t=${t},v1=${sig}`, "whsec_test"), true);
+  assert.equal(verifyStripeSignature(body + " ", `t=${t},v1=${sig}`, "whsec_test"), false);
+  assert.equal(verifyStripeSignature(body, `t=${t - 1000},v1=${sig}`, "whsec_test"), false);
+  assert.equal(verifyStripeSignature(body, null, "whsec_test"), false);
+});
+
+test("alert message names inactive people", () => {
+  const t = todayIso();
+  const s = { ...sampleOrg().subs[0], cycle: "Annual" as const, nextRenewal: shiftDays(t, 7), trialEndsAt: undefined, inactiveMembers: [{ email: "z@x.io", lastActive: shiftDays(t, -60) }] };
+  const a = alertSchedule([s], t).find((x) => x.checkpoint === 7)!;
+  assert.match(alertMessage(a, "Acme"), /renews in 7 days.*Inactive 30d\+: z@x\.io/);
+});
+
+test("sample usage export agrees with the sample inventory", async () => {
+  const { parseUsage, applyUsage } = await import("./usage.ts");
+  const { sampleUsageCsv } = await import("./sample.ts");
+  const org = sampleOrg();
+  const r = applyUsage(org.subs, parseUsage(sampleUsageCsv()).rows);
+  assert.equal(totalWaste(r.subs), 42800);
+  for (const s of r.subs) {
+    const before = org.subs.find((x) => x.id === s.id)!;
+    assert.equal(s.seatsActive, before.seatsActive, s.vendor);
+    if (before.seatsPaid) assert.equal(s.inactiveMembers?.length, before.seatsPaid - before.seatsActive, s.vendor);
+  }
+  assert.deepEqual(r.unmatched.map((u) => u.app), ["Airtable", "Otter.ai"]);
 });

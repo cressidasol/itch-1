@@ -150,7 +150,9 @@ export function playbook(sub: Subscription, org: Org): Play[] {
   if (idle > 0 && util < 0.85) {
     plays.push({
       title: `Reclaim ${idle} idle seat${idle > 1 ? "s" : ""}`,
-      detail: `${sub.seatsActive}/${sub.seatsPaid} seats active (${Math.round(util * 100)}%). Remove seats with no login in 30 days before ${fmtDate(sub.nextRenewal)}.`,
+      detail:
+        `${sub.seatsActive}/${sub.seatsPaid} seats active (${Math.round(util * 100)}%). Remove seats with no login in 30 days before ${fmtDate(sub.nextRenewal)}.` +
+        (sub.inactiveMembers?.length ? ` Inactive: ${sub.inactiveMembers.slice(0, 4).map((m) => m.email).join(", ")}${sub.inactiveMembers.length > 4 ? ` +${sub.inactiveMembers.length - 4} more` : ""}.` : ""),
       impact: Math.round(idle * perSeat),
     });
   }
@@ -174,3 +176,19 @@ export function playbook(sub: Subscription, org: Org): Play[] {
 }
 
 export const hasDataAccess = (org: Org) => Object.values(org.dataAccess).some(Boolean);
+
+/** Tools with idle seats, with the named inactive people when a usage export is loaded. */
+export const inactiveSeatReport = (subs: Subscription[]) =>
+  live(subs)
+    .filter((s) => idleSeatCost(s) > 0 || s.inactiveMembers?.length)
+    .map((s) => ({ sub: s, idle: Math.max(s.seatsPaid - s.seatsActive, s.inactiveMembers?.length ?? 0), annual: idleSeatCost(s) }))
+    .sort((a, b) => b.annual - a.annual);
+
+/** Alert text used by the Alerts tab and the daily cron. */
+export function alertMessage(a: Alert, orgName: string, from = todayIso()) {
+  const d = daysUntil(a.eventDate, from);
+  const idle = a.sub.inactiveMembers?.length ? ` Inactive 30d+: ${a.sub.inactiveMembers.slice(0, 5).map((m) => m.email).join(", ")}.` : "";
+  return a.kind === "trial"
+    ? `⏳ ${a.sub.vendor} free trial converts in ${d} days (${fmtDate(a.eventDate)}). Owner: ${a.sub.ownerEmail || "unassigned"}. Keep or cut? — ${orgName}`
+    : `🔔 ${a.sub.vendor} renews in ${d} days (${fmtDate(a.eventDate)}) for ${annual(a.sub).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })}/yr · ${a.sub.seatsActive}/${a.sub.seatsPaid} seats active.${idle} Owner: ${a.sub.ownerEmail || "unassigned"} — ${orgName}`;
+}

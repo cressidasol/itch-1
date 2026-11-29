@@ -6,7 +6,7 @@ import { annual, daysUntil, todayIso } from "@/lib/analysis";
 import { addSub, cancelSub, updateSub } from "@/lib/store";
 import { cn, EMAIL_RE, fmtDate, usd } from "@/lib/format";
 import type { Cycle, Org, Status, Subscription } from "@/lib/types";
-import { canEdit, Empty, Gate, PageHead, toast } from "./shared";
+import { canEdit, canEditSub, Empty, Gate, PageHead, toast } from "./shared";
 
 const STATUSES: Status[] = ["Active", "Review Needed", "Cancel Pending", "Cancelled"];
 
@@ -34,7 +34,7 @@ export function Inventory({ org }: { org: Org }) {
     <div>
       <PageHead
         title="SaaS inventory"
-        sub={`${rows.length} of ${org.subs.length} tools · ${usd(rows.filter((s) => s.status !== "Cancelled").reduce((t, s) => t + annual(s), 0))}/yr`}
+        sub={`${org.role === "Department Owner" ? `You edit ${org.myDepartment || "no department yet"} · ` : ""}${rows.length} of ${org.subs.length} tools · ${usd(rows.filter((s) => s.status !== "Cancelled").reduce((t, s) => t + annual(s), 0))}/yr`}
         actions={editable && <Button onClick={() => setEditing("new")}><Plus className="size-4" /> Add tool</Button>}
       />
 
@@ -96,7 +96,7 @@ export function Inventory({ org }: { org: Org }) {
                             <p className="text-xs text-slate-500">{s.department}</p>
                           </>
                         ) : (
-                          <button disabled={!editable} onClick={() => setEditing(s)} className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100">Assign owner</button>
+                          <button disabled={!canEditSub(org, s)} onClick={() => setEditing(s)} className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100">Assign owner</button>
                         )}
                       </td>
                       <td className="py-3 text-slate-600">{s.cycle}</td>
@@ -104,12 +104,15 @@ export function Inventory({ org }: { org: Org }) {
                       <td className="num py-3 text-right font-medium">{usd(annual(s))}</td>
                       <td className="py-3 pl-6">
                         {s.seatsPaid ? (
+                          <>
                           <div className="flex items-center gap-2">
                             <span className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100">
                               <span className={cn("block h-full rounded-full", util < 0.5 ? "bg-danger" : util < 0.8 ? "bg-risk" : "bg-save")} style={{ width: `${util * 100}%` }} />
                             </span>
                             <span className="num text-xs text-slate-600">{s.seatsPaid} / {s.seatsActive}</span>
                           </div>
+                          {!!s.inactiveMembers?.length && <p className="mt-1 text-[11px] text-amber-700" title={s.inactiveMembers.map((m) => m.email).join(", ")}>{s.inactiveMembers.length} inactive 30d+</p>}
+                          </>
                         ) : (
                           <span className="text-xs text-slate-400">usage-based</span>
                         )}
@@ -124,7 +127,7 @@ export function Inventory({ org }: { org: Org }) {
                         {s.checkin && !s.checkin.decision && <p className="mt-1 text-[11px] text-slate-500">Check-in sent</p>}
                       </td>
                       <td className="px-5 py-3">
-                        {editable && s.status !== "Cancelled" && (
+                        {canEditSub(org, s) && s.status !== "Cancelled" && (
                           <div className="flex justify-end gap-1 opacity-70 transition group-hover:opacity-100">
                             <Button size="sm" variant="ghost" onClick={() => setVerify(s)} title="Send Keep/Cut check-in"><Send className="size-3.5" /> Verify usage</Button>
                             <Button size="sm" variant="quiet" onClick={() => setEditing(s)} aria-label={`Edit ${s.vendor}`}><Pencil className="size-3.5" /></Button>
@@ -179,7 +182,7 @@ function VerifyPanel({ org, sub, onAssign }: { org: Org; sub: Subscription; onAs
     const r = await fetch("/api/checkin", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ subId: sub.id, orgName: org.name, vendor: sub.vendor, ownerName: sub.ownerName, ownerEmail: sub.ownerEmail, renewal: sub.trialEndsAt ?? sub.nextRenewal, annual: annual(sub), seatsPaid: sub.seatsPaid, seatsActive: sub.seatsActive }),
+      body: JSON.stringify({ subId: sub.id, orgId: org.dbBacked ? org.id : undefined, orgName: org.name, vendor: sub.vendor, ownerName: sub.ownerName, ownerEmail: sub.ownerEmail, renewal: sub.trialEndsAt ?? sub.nextRenewal, annual: annual(sub), seatsPaid: sub.seatsPaid, seatsActive: sub.seatsActive }),
     });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
@@ -274,7 +277,7 @@ function SubForm({ org, sub, onDone }: { org: Org; sub?: Subscription; onDone: (
       } else updateSub(sub.id, patch);
       toast(`${patch.vendor} saved`);
     } else {
-      addSub({ id: `m${Date.now().toString(36)}`, members: patch.ownerEmail ? [patch.ownerEmail] : [], ...(patch as Omit<Subscription, "id" | "members">) });
+      addSub({ id: crypto.randomUUID(), members: patch.ownerEmail ? [patch.ownerEmail] : [], ...(patch as Omit<Subscription, "id" | "members">) });
       toast(`${patch.vendor} added`);
     }
     onDone();

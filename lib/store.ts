@@ -3,10 +3,12 @@ import { useSyncExternalStore } from "react";
 import type { Detected } from "./parser.ts";
 import { annual, shiftDays, todayIso } from "./analysis.ts";
 import { sampleOrg } from "./sample.ts";
+import { applyUsage, type UsageRow } from "./usage.ts";
+import { createOrgInDb, loadOrgFromDb, saveOrgDiff } from "./db.ts";
 import type { Org, Plan, Role, SavingsEvent, Subscription } from "./types.ts";
 
-// shortcut: org state lives in this browser's localStorage, so it is per-device; persist to the
-// Supabase tables in supabase/schema.sql once auth is configured and teams need a shared view.
+// Org state is cached in localStorage. When the user is signed in (Supabase configured), the org is
+// loaded from and every change is written back to the database, so the whole team shares one view.
 const KEY = "subradar:org:v1";
 const listeners = new Set<() => void>();
 let cache: Org | null | undefined;
@@ -22,9 +24,14 @@ function read(): Org | null {
   return cache ?? null;
 }
 
+const notifyError = (msg: string) => window.dispatchEvent(new CustomEvent("sr-toast", { detail: { msg, tone: "err" } }));
+
 export function setOrg(next: Org | null | ((o: Org) => Org)) {
   const cur = read();
   cache = typeof next === "function" ? (cur ? next(cur) : cur) : next;
+  if (cur && cache && cache.dbBacked && cur.id === cache.id && cur !== cache) {
+    saveOrgDiff(cur, cache).catch((e: Error) => notifyError(`Couldn't save to the database: ${e.message}`));
+  }
   try {
     if (cache) localStorage.setItem(KEY, JSON.stringify(cache));
     else localStorage.removeItem(KEY);
@@ -56,14 +63,28 @@ export function useOrg(): Org | null | undefined {
 
 export const loadSample = () => setOrg(sampleOrg());
 
-export function createOrgFromAudit(name: string, headcount: number, detected: Detected[]) {
+/** Signed-in users: replace the local copy with the org from the database (no write-back). */
+export async function hydrateFromDb() {
+  try {
+    const org = await loadOrgFromDb();
+    if (!org) return false;
+    cache = null; // don't diff the local copy against the database version
+    setOrg(org);
+    return true;
+  } catch (e) {
+    notifyError(`Couldn't load your workspace: ${(e as Error).message}`);
+    return false;
+  }
+}
+
+export async function createOrgFromAudit(name: string, headcount: number, detected: Detected[]) {
   const dupCats = new Set(
     Object.entries(detected.reduce<Record<string, number>>((m, d) => ((m[d.category] = (m[d.category] ?? 0) + 1), m), {}))
       .filter(([, n]) => n > 1)
       .map(([c]) => c),
   );
-  const subs: Subscription[] = detected.map((d, i) => ({
-    id: `u${Date.now().toString(36)}${i}`,
+  const subs: Subscription[] = detected.map((d) => ({
+    id: crypto.randomUUID(),
     vendor: d.vendor,
     category: d.category,
     domain: d.domain,
@@ -78,8 +99,14 @@ export function createOrgFromAudit(name: string, headcount: number, detected: De
     status: dupCats.has(d.category) ? "Review Needed" : "Active",
     members: [],
   }));
-  setOrg({
-    id: `org_${Date.now().toString(36)}`,
+  let dbId: string | null = null;
+  try {
+    dbId = await createOrgInDb(name, headcount);
+  } catch (e) {
+    notifyError(`Saved in this browser only: ${(e as Error).message}`);
+  }
+  const org: Org = {
+    id: dbId ?? `org_${Date.now().toString(36)}`,
     name,
     headcount,
     plan: "free",
@@ -89,7 +116,13 @@ export function createOrgFromAudit(name: string, headcount: number, detected: De
     alerts: { email: "", slackWebhook: "" },
     dataAccess: { googleWorkspace: false, slack: false, sso: false },
     isSample: false,
-  });
+    dbBacked: !!dbId,
+  };
+  if (dbId) {
+    cache = { ...org, subs: [] };
+    setOrg(org); // diff against the empty org inserts every detected tool
+    await hydrateFromDb(); // pick up server defaults such as the receipt forwarding token
+  } else setOrg(org);
 }
 
 export const updateSub = (id: string, patch: Partial<Subscription>) =>
@@ -144,3 +177,26 @@ export const setPlan = (plan: Plan) =>
   setOrg((o) => ({ ...o, plan, trialEndsAt: plan === "free" ? undefined : o.trialEndsAt ?? shiftDays(todayIso(), 14) }));
 export const setRole = (role: Role) => setOrg((o) => ({ ...o, role }));
 export const resetOrg = () => setOrg(null);
+
+export function syncUsage(rows: UsageRow[], source: string) {
+  let summary = { matched: 0, unmatched: 0 };
+  setOrg((o) => {
+    const r = applyUsage(o.subs, rows);
+    summary = { matched: r.matched, unmatched: r.unmatched.length };
+    return { ...o, subs: r.subs, usage: { syncedAt: todayIso(), source, rows: rows.length, unmatched: r.unmatched } };
+  });
+  return summary;
+}
+
+/** Turns a shadow-IT app from the usage export into a tracked tool for review. */
+export function adoptShadowTool(app: string, users: number) {
+  setOrg((o) => ({
+    ...o,
+    usage: o.usage && { ...o.usage, unmatched: o.usage.unmatched.filter((u) => u.app !== app) },
+    subs: [
+      { id: crypto.randomUUID(), vendor: app, category: "Shadow IT", ownerName: "", ownerEmail: "", department: "Unassigned", cycle: "Monthly", monthlyCost: 0, seatsPaid: users, seatsActive: users, nextRenewal: todayIso(), status: "Review Needed", members: [] },
+      ...o.subs,
+    ],
+  }));
+}
+export const setMyDepartment = (d: string) => setOrg((o) => ({ ...o, myDepartment: d }));

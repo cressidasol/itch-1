@@ -1,17 +1,16 @@
 "use client";
 import { useMemo, useState } from "react";
-import { BellRing, CalendarCheck, Check, ClipboardList, Download, FileText, KeyRound, Lightbulb, Printer, MessageSquare, RotateCcw, Send, ShieldCheck, UserMinus } from "lucide-react";
+import { BellRing, CalendarCheck, EyeOff, Upload, UserX, Check, ClipboardList, Download, FileText, KeyRound, Lightbulb, Printer, MessageSquare, RotateCcw, Send, ShieldCheck, UserMinus } from "lucide-react";
 import { Button, Field, StatusPill, inputCls } from "@/components/ui";
-import { alertSchedule, annual, burn, todayIso, daysUntil, departmentBreakdown, hasDataAccess, offboardingList, playbook, savingsRealized, totalWaste, type Alert } from "@/lib/analysis";
-import { reclaimSeats, resetOrg, setOrg, setPlan, setRole } from "@/lib/store";
+import { alertMessage, alertSchedule, annual, burn, inactiveSeatReport, todayIso, daysUntil, departmentBreakdown, hasDataAccess, offboardingList, playbook, savingsRealized, totalWaste, type Alert } from "@/lib/analysis";
+import { adoptShadowTool, reclaimSeats, resetOrg, setMyDepartment, setOrg, setPlan, setRole, syncUsage } from "@/lib/store";
 import { cn, EMAIL_RE, fmtDate, usd } from "@/lib/format";
 import type { Org, Role } from "@/lib/types";
-import { canEdit, downloadCsv, Empty, Gate, isAdmin, PageHead, startCheckout, toast } from "./shared";
+import { parseUsage } from "@/lib/usage";
+import { sampleUsageCsv } from "@/lib/sample";
+import { canEditSub, downloadCsv, Empty, Gate, isAdmin, PageHead, startCheckout, toast } from "./shared";
 
-const alertText = (a: Alert, org: Org) =>
-  a.kind === "trial"
-    ? `⏳ ${a.sub.vendor} free trial converts in ${daysUntil(a.eventDate)} days (${fmtDate(a.eventDate)}). Owner: ${a.sub.ownerEmail || "unassigned"}. Keep or cut? — ${org.name}`
-    : `🔔 ${a.sub.vendor} renews in ${daysUntil(a.eventDate)} days (${fmtDate(a.eventDate)}) for ${usd(annual(a.sub))}/yr · ${a.sub.seatsActive}/${a.sub.seatsPaid} seats active. Owner: ${a.sub.ownerEmail || "unassigned"} — ${org.name}`;
+const alertText = (a: Alert, org: Org) => alertMessage(a, org.name);
 
 /* ---------------- Alerts ---------------- */
 export function AlertsTab({ org }: { org: Org }) {
@@ -22,6 +21,7 @@ export function AlertsTab({ org }: { org: Org }) {
   const schedule = useMemo(() => alertSchedule(org.subs), [org.subs]);
   const due = schedule.filter((a) => a.dueIn <= 0);
   const upcoming = schedule.filter((a) => a.dueIn > 0);
+  const idle = useMemo(() => inactiveSeatReport(org.subs), [org.subs]);
 
   function validate() {
     const x: Record<string, string> = {};
@@ -43,7 +43,7 @@ export function AlertsTab({ org }: { org: Org }) {
 
   return (
     <Gate org={org} need="starter" feature="Renewal & trial alert engine">
-      <PageHead title="Alerts" sub="60, 30 and 7 days before annual renewals · 3 days before free trials convert" />
+      <PageHead title="Alerts" sub="60, 30 and 7 days before annual renewals · 3 days before free trials convert · inactive-seat reminders" />
       <div className="grid gap-5 xl:grid-cols-[380px_1fr]">
         <section className="h-fit rounded-3xl border border-line bg-white p-5">
           <h2 className="flex items-center gap-2 font-display text-lg font-semibold"><BellRing className="size-4 text-save" /> Where alerts go</h2>
@@ -101,6 +101,34 @@ export function AlertsTab({ org }: { org: Org }) {
           )}
         </section>
       </div>
+
+      <section className="mt-5 rounded-3xl border border-line bg-white">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-lg font-semibold"><UserX className="size-4 text-risk" /> Inactive seats</h2>
+            <p className="text-sm text-slate-500">Seats with no login in 30+ days. Remind owners to reclaim them before renewal.</p>
+          </div>
+          <Button size="sm" variant="ghost" disabled={!idle.length} loading={busy === "idle"} onClick={() => send(idle.map(({ sub, idle: n, annual: a }) => `👤 ${sub.vendor}: ${n} seat${n > 1 ? "s" : ""} inactive 30+ days${sub.inactiveMembers?.length ? ` (${sub.inactiveMembers.slice(0, 5).map((m) => m.email).join(", ")})` : ""}. Reclaim before ${fmtDate(sub.nextRenewal)} to save ${usd(a)}/yr. Owner: ${sub.ownerEmail || "unassigned"} — ${org.name}`), "idle")}>
+            Send {idle.length} reminder{idle.length === 1 ? "" : "s"}
+          </Button>
+        </header>
+        {idle.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-slate-500">No inactive seats. Upload a usage export in Playbook to check by person.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {idle.map(({ sub, idle: n, annual: a }) => (
+              <li key={sub.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
+                <span className="num w-16 rounded-lg bg-risk-soft py-1 text-center text-xs font-semibold text-amber-700">{n} idle</span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{sub.vendor}</p>
+                  <p className="truncate text-xs text-slate-500">{sub.inactiveMembers?.length ? `${sub.inactiveMembers.slice(0, 3).map((m) => m.email).join(", ")}${sub.inactiveMembers.length > 3 ? ` +${sub.inactiveMembers.length - 3} more` : ""}` : `${sub.seatsActive}/${sub.seatsPaid} seats active`}</p>
+                </div>
+                <span className="num text-danger">{usd(a)}/yr</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </Gate>
   );
 }
@@ -167,7 +195,7 @@ export function OffboardingTab({ org }: { org: Org }) {
                       <Button
                         size="sm"
                         variant={ok ? "quiet" : "ghost"}
-                        disabled={ok || !canEdit(org)}
+                        disabled={ok || !canEditSub(org, s)}
                         onClick={() => {
                           reclaimSeats(s.id, s.seatsPaid ? 1 : 0, target);
                           setDone(new Set(done).add(s.id));
@@ -232,14 +260,29 @@ export function PlaybookTab({ org }: { org: Org }) {
             );
           })}
         </div>
-        <p className="mt-3 text-xs text-slate-500">Connector OAuth flows activate with provider credentials (see README); this workspace uses the seat counts in your inventory.</p>
+        <UsageUpload org={org} />
       </section>
 
-      {!hasDataAccess(org) ? (
+      {org.usage && org.usage.unmatched.length > 0 && (
+        <section className="mb-5 rounded-3xl border border-amber-200 bg-amber-50 p-5">
+          <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-amber-900"><EyeOff className="size-4" /> Shadow IT detected</h2>
+          <p className="mt-1 text-sm text-amber-800">People are signing into these apps, but they aren&apos;t in your inventory. Someone is probably expensing them.</p>
+          <ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {org.usage.unmatched.map((u) => (
+              <li key={u.app} className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 text-sm ring-1 ring-amber-200">
+                <span><b>{u.app}</b> <span className="text-slate-500">· {u.users} user{u.users > 1 ? "s" : ""}</span></span>
+                <Button size="sm" variant="ghost" disabled={!isAdmin(org)} onClick={() => (adoptShadowTool(u.app, u.users), toast(`${u.app} added to inventory for review`))}>Track</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {!(hasDataAccess(org) || org.usage) ? (
         <Empty icon={ShieldCheck} title="Grant access to unlock your playbook" text="Connect at least one usage source above. SubRadar never reads message or document content." />
       ) : (
         <>
-          <div className="mb-4 rounded-2xl bg-ink px-5 py-4 text-white">
+          <div className="light-island mb-4 rounded-2xl bg-ink px-5 py-4 text-white">
             <p className="text-sm text-slate-400">Potential annual impact across {plays.length} tools</p>
             <p className="num text-3xl font-semibold text-emerald-300">{usd(potential)}</p>
           </div>
@@ -344,7 +387,7 @@ export function SettingsTab({ org }: { org: Org }) {
               <div key={p} className={cn("rounded-2xl border p-4", org.plan === p ? "border-save bg-emerald-50" : "border-line")}>
                 <p className="font-medium">{p === "starter" ? "Starter" : "Growth"}</p>
                 <p className="num text-2xl font-semibold">{p === "starter" ? "$49" : "$99"}<span className="text-sm font-normal text-slate-500">/mo</span></p>
-                <Button size="sm" className="mt-3 w-full" variant={org.plan === p ? "ghost" : "primary"} disabled={org.plan === p || !isAdmin(org)} loading={busy === p} onClick={async () => (setBusy(p), await startCheckout(p), setBusy(null))}>
+                <Button size="sm" className="mt-3 w-full" variant={org.plan === p ? "ghost" : "primary"} disabled={org.plan === p || !isAdmin(org)} loading={busy === p} onClick={async () => (setBusy(p), await startCheckout(p, org.dbBacked ? org.id : undefined), setBusy(null))}>
                   {org.plan === p ? "Current plan" : "Start 14-day trial"}
                 </Button>
               </div>
@@ -352,7 +395,7 @@ export function SettingsTab({ org }: { org: Org }) {
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button size="sm" variant="ghost" disabled={!isAdmin(org)} onClick={async () => {
-              const r = await fetch("/api/stripe/portal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) });
+              const r = await fetch("/api/stripe/portal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId: org.id }) });
               const j = await r.json().catch(() => ({}));
               if (j.url) window.location.href = j.url;
               else toast(j.demo ? "Billing portal opens once Stripe keys are set." : j.error ?? "Couldn't open the portal.", "err");
@@ -374,13 +417,26 @@ export function SettingsTab({ org }: { org: Org }) {
             toast("Workspace saved");
           }}>Save</Button>
 
-          <h3 className="mt-6 text-sm font-medium">Your role <span className="font-normal text-slate-500">(preview permissions)</span></h3>
-          <div className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-sm">
+          <h3 className="mt-6 text-sm font-medium">Receipt forwarding</h3>
+          <p className="num mt-1 break-all rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-line">{org.inboundToken ? `receipts+${org.inboundToken}@${process.env.NEXT_PUBLIC_INBOUND_DOMAIN ?? "in.subradar.app"}` : "Sign in to get your private forwarding address."}</p>
+          <p className="mt-1 text-xs text-slate-500">Forward billing emails here; SubRadar adds or updates the tool automatically.</p>
+
+          <h3 className="mt-6 text-sm font-medium">Your role {!org.dbBacked && <span className="font-normal text-slate-500">(preview permissions)</span>}</h3>
+          <div className={cn("mt-2 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-sm", org.dbBacked && "pointer-events-none opacity-60")}>
             {roles.map((r) => (
               <button key={r} onClick={() => setRole(r)} className={cn("rounded-lg py-1.5 font-medium transition", org.role === r ? "bg-white shadow-sm" : "text-slate-500 hover:text-ink")}>{r}</button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-slate-500">Admins manage billing, alerts and data access. Department Owners edit tools. Viewers are read-only.</p>
+          {org.role === "Department Owner" && (
+            <label className="mt-3 block text-sm">
+              <span className="mb-1 block text-slate-600">Your department</span>
+              <select className={inputCls} value={org.myDepartment ?? ""} onChange={(e) => setMyDepartment(e.target.value)}>
+                <option value="">Choose…</option>
+                {[...new Set(org.subs.map((s) => s.department))].sort().map((d) => <option key={d}>{d}</option>)}
+              </select>
+            </label>
+          )}
+          <p className="mt-2 text-xs text-slate-500">Admins manage billing, alerts and data access. Department Owners edit their department&apos;s tools. Viewers are read-only.</p>
 
           <div className="mt-6 border-t border-line pt-4">
             <Button size="sm" variant="danger" onClick={() => confirm("Delete this workspace from this browser? This can't be undone.") && (resetOrg(), (window.location.href = "/onboarding"))}>
@@ -389,6 +445,47 @@ export function SettingsTab({ org }: { org: Org }) {
           </div>
         </section>
       </div>
+    </div>
+  );
+}
+
+function UsageUpload({ org }: { org: Org }) {
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  function run(text: string, source: string) {
+    const { rows, error } = parseUsage(text);
+    if (error) return setErr(error);
+    setErr("");
+    setBusy(true);
+    setTimeout(() => {
+      const r = syncUsage(rows, source);
+      setBusy(false);
+      toast(`Analysed ${rows.length} logins · ${r.matched} tools matched · ${r.unmatched} shadow-IT apps`);
+    }, 500);
+  }
+  return (
+    <div className="mt-5 rounded-2xl border border-dashed border-line p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 font-medium"><Upload className="size-4 text-save" /> Upload a usage export</p>
+          <p className="text-xs text-slate-500">CSV with user email, app and last-active date (Google Admin → Reports → OAuth apps, Okta → App usage, Slack → Members). Parsed in your browser.</p>
+          {org.usage && <p className="mt-1 text-xs text-save">Last analysed {fmtDate(org.usage.syncedAt)} · {org.usage.source} · {org.usage.rows} logins</p>}
+        </div>
+        <div className="flex gap-2">
+          <label className={cn("inline-flex h-8 cursor-pointer items-center gap-2 rounded-xl bg-ink px-3 text-[13px] font-medium text-paper", (!isAdmin(org) || busy) && "pointer-events-none opacity-50")}>
+            {busy ? "Analysing…" : "Choose CSV"}
+            <input type="file" accept=".csv,text/csv" className="sr-only" disabled={!isAdmin(org)} onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              if (f.size > 10 * 1024 * 1024) return setErr("That file is over 10 MB. Export the last 90 days.");
+              run(await f.text(), f.name);
+              e.target.value = "";
+            }} />
+          </label>
+          <Button size="sm" variant="ghost" disabled={!isAdmin(org) || busy} onClick={() => run(sampleUsageCsv(), "Sample Google Workspace export")}>Try sample export</Button>
+        </div>
+      </div>
+      {err && <p className="mt-2 text-sm text-danger" role="alert">{err}</p>}
     </div>
   );
 }

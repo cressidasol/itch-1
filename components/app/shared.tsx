@@ -4,9 +4,11 @@ import { Lock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui";
 import { setPlan } from "@/lib/store";
 import { cn } from "@/lib/format";
-import type { Org, Plan } from "@/lib/types";
+import type { Org, Plan, Subscription } from "@/lib/types";
 
 export const canEdit = (o: Org) => o.role !== "Viewer";
+/** Admins edit everything; Department Owners only their own department's tools (mirrors the RLS policy). */
+export const canEditSub = (o: Org, s: Subscription) => o.role === "Admin" || (o.role === "Department Owner" && !!o.myDepartment && s.department === o.myDepartment);
 export const isAdmin = (o: Org) => o.role === "Admin";
 export const hasPlan = (o: Org, need: Exclude<Plan, "free">) => (need === "starter" ? o.plan !== "free" : o.plan === "growth");
 
@@ -34,8 +36,8 @@ export function Toaster() {
   );
 }
 
-export async function startCheckout(plan: "starter" | "growth") {
-  const r = await fetch("/api/stripe/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ plan }) });
+export async function startCheckout(plan: "starter" | "growth", orgId?: string) {
+  const r = await fetch("/api/stripe/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ plan, orgId }) });
   const j = await r.json().catch(() => ({}));
   if (j.demo) {
     // Stripe keys not set: activate the trial locally so the product can be evaluated end-to-end.
@@ -51,7 +53,7 @@ export function Gate({ org, need, feature, children }: { org: Org; need: "starte
   if (hasPlan(org, need)) return <>{children}</>;
   return (
     <div className="relative overflow-hidden rounded-3xl border border-line bg-white p-8 text-center sm:p-12">
-      <div className="absolute inset-0 bg-[radial-gradient(60%_60%_at_50%_0%,#ecfdf5,transparent)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(60%_60%_at_50%_0%,var(--color-emerald-50),transparent)]" />
       <div className="relative mx-auto max-w-md">
         <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-ink text-white"><Lock className="size-5" /></span>
         <h2 className="mt-5 font-display text-2xl font-semibold tracking-tight">{feature}</h2>
@@ -60,7 +62,7 @@ export function Gate({ org, need, feature, children }: { org: Org; need: "starte
             ? "Your free audit found the leak. Starter ($49/mo) adds renewal & trial alerts, owner Keep/Cut check-ins, offboarding checklists and exports."
             : "The Usage Playbook is part of Growth ($99/mo). Grant read-only usage access and get tailored checkpoints and reclaim plans for every tool."}
         </p>
-        <Button variant="save" size="lg" className="mt-6" loading={busy} onClick={async () => (setBusy(true), await startCheckout(need), setBusy(false))}>
+        <Button variant="save" size="lg" className="mt-6" loading={busy} onClick={async () => (setBusy(true), await startCheckout(need, org.dbBacked ? org.id : undefined), setBusy(false))}>
           <Sparkles className="size-4" /> Start 14-day free trial
         </Button>
         <p className="mt-3 text-xs text-slate-500">Cancel any time. Your audit stays free.</p>

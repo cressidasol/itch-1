@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, BellRing, Check, ChevronDown, FileSpreadsheet, Layers, Lock, Mail, ScanLine, Scissors, ShieldCheck, UserMinus, Zap } from "lucide-react";
 import { ButtonLink, CountUp, Logo } from "@/components/ui";
 import { LaptopScene } from "./LaptopScene";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { SampleButton } from "./SampleButton";
 import { cn } from "@/lib/format";
 
@@ -17,16 +18,18 @@ const reveal = {
 
 export function Nav() {
   return (
-    <header className="sticky top-0 z-40 border-b border-transparent bg-paper/70 backdrop-blur-xl supports-[backdrop-filter]:bg-paper/60">
+    <header className="sticky top-0 z-40 border-b border-line/60 bg-paper/70 backdrop-blur-xl supports-[backdrop-filter]:bg-paper/60">
       <nav className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
         <Logo />
         <div className="hidden items-center gap-8 text-sm text-slate-600 md:flex">
           <a href="#how" className="hover:text-ink">How it works</a>
+          <a href="#tour" className="hover:text-ink">Product tour</a>
           <a href="#features" className="hover:text-ink">Features</a>
           <a href="#playbook" className="hover:text-ink">Playbook</a>
           <a href="#pricing" className="hover:text-ink">Pricing</a>
         </div>
         <div className="flex items-center gap-2">
+          <ThemeToggle />
           <ButtonLink href="/login" variant="quiet" className="hidden sm:inline-flex">Sign in</ButtonLink>
           <ButtonLink href="/onboarding">Free audit</ButtonLink>
         </div>
@@ -242,7 +245,7 @@ export function Bento() {
             <TileText icon={Scissors} title="Keep or Cut? in one click" text="Owners get a magic link. No login, no seat, no excuses." />
           </motion.div>
 
-          <motion.div {...reveal} className={cn(tile, "flex flex-col justify-between bg-[radial-gradient(120%_80%_at_0%_0%,#ecfdf5,white_60%)]")}>
+          <motion.div {...reveal} className={cn(tile, "flex flex-col justify-between bg-[radial-gradient(120%_80%_at_0%_0%,var(--color-emerald-50),var(--color-white)_60%)]")}>
             <div>
               <p className="text-xs font-medium uppercase tracking-wider text-save">Savings realized</p>
               <p className="num mt-2 text-5xl font-semibold tracking-tight text-ink sm:text-6xl">$<CountUp to={6600} /></p>
@@ -340,7 +343,7 @@ export function Playbook() {
     ["Day −1", "Last day to cancel without being billed."],
   ];
   return (
-    <section id="playbook" className="relative scroll-mt-20 overflow-hidden bg-ink py-24 text-white lg:py-32">
+    <section id="playbook" className="light-island relative scroll-mt-20 overflow-hidden bg-ink py-24 text-white lg:py-32">
       <div className="absolute inset-0 opacity-[.07] [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:22px_22px]" />
       <div className="absolute -left-40 top-20 size-[480px] rounded-full bg-emerald-500/20 blur-[140px]" />
       <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 sm:px-6 lg:grid-cols-2">
@@ -452,7 +455,7 @@ export function Faq() {
 export function FinalCta() {
   return (
     <section className="px-4 py-20 sm:px-6">
-      <motion.div {...reveal} className="relative mx-auto max-w-6xl overflow-hidden rounded-[32px] bg-[linear-gradient(135deg,#064e3b,#059669)] px-6 py-16 text-center text-white sm:px-12">
+      <motion.div {...reveal} className="light-island relative mx-auto max-w-6xl overflow-hidden rounded-[32px] bg-[linear-gradient(135deg,#064e3b,#059669)] px-6 py-16 text-center text-white sm:px-12">
         <div className="absolute inset-0 opacity-20 [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:18px_18px] [mask-image:radial-gradient(circle_at_center,black,transparent_70%)]" />
         <ScanLine className="relative mx-auto size-10 text-emerald-200" />
         <h2 className="relative mx-auto mt-5 max-w-2xl font-display text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">

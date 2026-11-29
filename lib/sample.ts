@@ -12,7 +12,7 @@ const people = {
 
 const team = (n: number, seed: string[]) => {
   const extra = ["alex", "jordan", "taylor", "casey", "riley", "morgan", "quinn", "avery", "devon", "reese", "kai", "rowan"];
-  return [...seed, ...extra.slice(0, Math.max(0, n - seed.length)).map((x) => `${x}@northwind.io`)].slice(0, n);
+  return [...new Set([...seed, ...extra.map((x) => `${x}@northwind.io`)])].slice(0, n);
 };
 
 type Row = [vendor: string, category: string, owner: keyof typeof people, cycle: "Monthly" | "Annual", monthly: number, paid: number, active: number, renewIn: number, trial?: true];
@@ -66,6 +66,9 @@ export function sampleOrg(): Org {
       members: team(Math.min(paid || 3, 14), [ownerEmail, "alex@northwind.io"]),
     };
     if (trial) sub.trialEndsAt = shiftDays(today, renewIn);
+    // Seat holders beyond the active count haven't logged in for 30+ days.
+    const idle = Math.max(0, Math.min(paid - active, sub.members.length - 1));
+    if (idle) sub.inactiveMembers = sub.members.slice(-idle).map((email, k) => ({ email, lastActive: shiftDays(today, -(34 + k * 11)) }));
     return sub;
   });
   return {
@@ -83,6 +86,7 @@ export function sampleOrg(): Org {
     ],
     alerts: { email: "finance@northwind.io", slackWebhook: "" },
     dataAccess: { googleWorkspace: true, slack: true, sso: false },
+    usage: { syncedAt: shiftDays(today, -1), source: "Google Workspace", rows: 212, unmatched: [{ app: "Airtable", users: 6 }, { app: "Otter.ai", users: 4 }, { app: "Grammarly", users: 3 }] },
     isSample: true,
   };
 }
@@ -115,5 +119,25 @@ export function sampleCsv(): string {
   lines.push(`${shiftDays(today, -340)},"ADOBE *CREATIVE CLD ANNUAL",5040.00,**** 4411`);
   lines.push(`${shiftDays(today, -350)},"HUBSPOT INC ANNUAL",10680.00,**** 4411`);
   lines.push(`${shiftDays(today, -12)},"UBER *TRIP",34.20,**** 4411`);
+  return lines.join("\n");
+}
+
+/** Sample per-user activity export (Google Workspace style) for trying the usage upload. */
+export function sampleUsageCsv(): string {
+  const today = todayIso();
+  const org = sampleOrg();
+  const lines = ["User email,Application,Last active"];
+  for (const s of org.subs) {
+    if (!s.seatsPaid) continue;
+    // One row per paid seat so the export agrees with the inventory: active holders log in recently, idle ones 40+ days ago.
+    const known = s.inactiveMembers?.map((m) => m.email) ?? [];
+    const pool = [...s.members, ...Array.from({ length: 120 }, (_, k) => `user${k + 1}@northwind.io`)].filter((m, i, a) => a.indexOf(m) === i && !known.includes(m));
+    const active = pool.slice(0, s.seatsActive);
+    const idle = [...known, ...pool.slice(s.seatsActive)].slice(0, s.seatsPaid - s.seatsActive);
+    active.forEach((m, i) => lines.push(`${m},${s.vendor},${shiftDays(today, -(i % 9))}`));
+    idle.forEach((m, i) => lines.push(`${m},${s.vendor},${shiftDays(today, -(40 + (i % 50)))}`));
+  }
+  ["alex", "jordan", "taylor", "casey", "riley", "morgan"].forEach((u, i) => lines.push(`${u}@northwind.io,Airtable,${shiftDays(today, -i)}`));
+  ["kai", "rowan", "quinn", "avery"].forEach((u, i) => lines.push(`${u}@northwind.io,Otter.ai,${shiftDays(today, -i * 2)}`));
   return lines.join("\n");
 }
